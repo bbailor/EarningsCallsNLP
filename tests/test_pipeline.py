@@ -265,3 +265,16 @@ def test_cli_all_stages(cfg_path, monkeypatch):
     assert (log["status"] == "ok").all()
     assert (cfg.paths.processed / "nlp_sentences.parquet").exists()
     assert any(cfg.paths.logs.glob("all_*.log"))
+
+
+def test_quarter_gaps_flags_missing_quarters():
+    from ecnlp.exports import quarter_gaps
+
+    full = ["2024-02-01", "2024-05-01", "2024-08-01", "2024-11-01", "2025-02-01"]
+    assert quarter_gaps(full, "2024-01-01", "2025-02-20") == (0, "")
+    n, w = quarter_gaps(["2024-02-01", "2024-08-01", "2024-11-01", "2025-02-01"], "2024-01-01", "2025-02-20")
+    assert n == 1 and w == "2024-02..2024-08 (1)"                       # May call missing
+    n, w = quarter_gaps(["2024-11-01", "2025-02-01"], "2024-01-01", "2025-02-20")
+    assert n == 3 and w.startswith("2024-01..2024-11 (3)")              # Feb, May, Aug missing at the start
+    assert quarter_gaps(["2024-02-01"], "2024-01-01", "2024-12-31")[0] == 3   # May, Aug, Nov missing at the end
+    assert quarter_gaps([], "2024-01-01", "2024-12-31")[0] == 3

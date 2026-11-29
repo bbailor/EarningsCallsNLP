@@ -91,17 +91,60 @@ def export_all(cfg: Config, con: sqlite3.Connection) -> dict[str, str]:
             master["n_words_ex_operator"] > 0) * 1000
     files["calls_master"] = str(_write(master, out / "calls_master.csv"))
 
-    cov = coverage_report(con)
+    cov = coverage_report(con, cfg.date_from, cfg.date_to)
     files["coverage"] = str(_write(cov, out / "coverage_report.csv"))
     for k, v in files.items():
         log.info("export %-12s -> %s", k, v)
     return files
 
 
-def coverage_report(con: sqlite3.Connection) -> pd.DataFrame:
+QUARTER_DAYS = 365.25 / 4
+MAX_CALL_GAP_DAYS = 120   # consecutive quarterly calls are ~91 days apart; more than this = a missing quarter
+EDGE_GRACE_DAYS = 30      # calls land ~1 month after quarter end, so allow this much at either end
+
+
+def quarter_gaps(call_dates: list[str], date_from: str, date_to: str) -> tuple[int, str]:
+    """Estimate missing quarterly calls from the gaps between call dates.
+
+    Works on call dates rather than fiscal quarters, so it handles companies
+    with different fiscal calendars. A gap of more than 120 days between two
+    calls counts round(gap / 91.3) - 1 missing quarters; the stretch before
+    the first call and after the last counts floor((gap - 30) / 91.3).
+    Returns (number missing, "from..to (n)" windows separated by "; ").
+    """
+    start, end = pd.Timestamp(date_from), pd.Timestamp(date_to)
+    days = sorted(pd.Timestamp(d) for d in call_dates if d)
+    if not days:
+        n = max(0, int(((end - start).days - EDGE_GRACE_DAYS) // QUARTER_DAYS))
+        return n, f"{start:%Y-%m}..{end:%Y-%m} ({n})" if n else ""
+    windows, total = [], 0
+
+    def add(a: pd.Timestamp, b: pd.Timestamp, n: int) -> None:
+        nonlocal total
+        if n > 0:
+            total += n
+            windows.append(f"{a:%Y-%m}..{b:%Y-%m} ({n})")
+
+    add(start, days[0], int(((days[0] - start).days - EDGE_GRACE_DAYS) // QUARTER_DAYS))
+    for a, b in zip(days, days[1:]):
+        gap = (b - a).days
+        if gap > MAX_CALL_GAP_DAYS:
+            add(a, b, max(1, round(gap / QUARTER_DAYS) - 1))
+    add(days[-1], end, int(((end - days[-1]).days - EDGE_GRACE_DAYS) // QUARTER_DAYS))
+    return total, "; ".join(windows)
+
+
+def coverage_report(con: sqlite3.Connection, date_from: str | None = None, date_to: str | None = None) -> pd.DataFrame:
+    """One row per ticker: API -> selected -> text -> keywords -> market -> event returns.
+
+    With date_from/date_to, also flags missing quarters among calls with text
+    (`missing_quarters`, `missing_quarter_windows`). When only AI-mentioning
+    calls are pulled (`include_non_ai_calls: false`), gaps include quarters
+    without AI talk, not only missing transcripts.
+    """
     has_er = con.execute("SELECT name FROM sqlite_master WHERE name='event_returns'").fetchone()
     er = db.read_df(con, "SELECT * FROM event_returns") if has_er else pd.DataFrame()
-    calls = db.read_df(con, "SELECT ticker, call_id, status, n_ai_sentences, n_tech_sentences FROM calls")
+    calls = db.read_df(con, "SELECT ticker, call_id, status, call_date_et, n_ai_sentences, n_tech_sentences FROM calls")
     cos = db.read_df(con, "SELECT ticker, company_name, n_calls_api, n_calls_ai, yf_symbol, yf_status FROM companies")
     rows = []
     for t in sorted(set(cos["ticker"]) | set(calls["ticker"])):
@@ -109,6 +152,8 @@ def coverage_report(con: sqlite3.Connection) -> pd.DataFrame:
         co = cos[cos["ticker"] == t]
         e = er[er["ticker"] == t] if len(er) else pd.DataFrame()
         cars = e.filter(like="car_mkt_") if len(e) else pd.DataFrame()
+        ok_dates = c.loc[c["status"] == "ok", "call_date_et"].dropna().tolist()
+        gaps = quarter_gaps(ok_dates, date_from, date_to) if date_from and date_to else (None, None)
         rows.append({
             "ticker": t,
             "company_name": co["company_name"].iloc[0] if len(co) else None,
@@ -123,5 +168,9 @@ def coverage_report(con: sqlite3.Connection) -> pd.DataFrame:
             "calls_with_tech_keyword": int((c["n_tech_sentences"].fillna(0) > 0).sum()),
             "yf_status": co["yf_status"].iloc[0] if len(co) else None,
             "events_all_windows": int(cars.notna().all(axis=1).sum()) if len(cars) and cars.shape[1] else 0,
+            "first_call": min(ok_dates) if ok_dates else None,
+            "last_call": max(ok_dates) if ok_dates else None,
+            "missing_quarters": gaps[0],
+            "missing_quarter_windows": gaps[1],
         })
     return pd.DataFrame(rows)

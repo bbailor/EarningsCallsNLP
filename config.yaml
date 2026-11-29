@@ -8,29 +8,23 @@ data_dir: ./data
 # ---------------------------------------------------------------------------
 # Sample frame
 # ---------------------------------------------------------------------------
-# Sprint 2 sample: the ten largest S&P 500 companies by market cap (late 2026).
-# Re-check the ranking before the final pull; 10th place moves between JPM,
-# LLY and WMT. Berkshire does not hold quarterly earnings calls, so BRK.B
-# will contribute few or no transcripts (see coverage_report.csv). Use ONE
-# share class per company (GOOGL, not GOOGL+GOOG) or the same calls will be
-# pulled twice.
-tickers:
-  - NVDA
-  - GOOGL
-  - AAPL
-  - MSFT
-  - AMZN
-  - AVGO
-  - META
-  - TSLA
-  - BRK.B
-  - JPM
+# NLP-14 sample: the 50 largest S&P 500 companies by market cap on 2026-11-28
+# (Yahoo Finance, cross-checked with tradmap.com). Ranking and notes are in
+# docs/sample/top50_sp500_2026-11-28.csv. Berkshire (#10) is left out because
+# it holds no earnings calls; Disney (#51) takes its place. One share class per
+# company (GOOGL, not GOOG) or the same calls are pulled twice. A ranking from
+# today leaves out companies that left the top 50 since 2020 (survivorship).
+tickers: [AAPL, MSFT, NVDA, GOOGL, AMZN, META, TSLA, AVGO, LLY, WMT,
+          JPM, V, MU, AMD, JNJ, XOM, MA, ABBV, COST, KO,
+          PLTR, CVX, PG, CSCO, HD, MRK, BAC, GE, ORCL, UNH,
+          INTC, PANW, PM, RTX, MS, TXN, CAT, AMGN, AMAT, TMO,
+          NFLX, WFC, LIN, LRCX, IBM, GS, CRWD, ANET, GILD, DIS]
 
 # Optional: read additional tickers from a CSV with a `ticker` column
 # (e.g. an S&P 500 constituent list). Leave blank to use only the list above.
 tickers_csv:
 
-date_from: "2021-11-01"   # last five years; earningscalls.dev archive begins in 2020
+date_from: "2020-01-01"   # earningscalls.dev archive starts in 2020 (checked 2026-11-28 with JPM)
 date_to:                  # blank = today
 
 # ---------------------------------------------------------------------------
@@ -209,7 +203,11 @@ nlp:
     umap_n_neighbors: 15
     reduce_outliers: true      # reassign outlier (-1) sentences to their nearest topic
     top_n_words: 10
-    min_df: 1
+    min_df: 5                  # NLP-14: 1 kept ~290k phrases on 61k sentences, 5 keeps ~19k
+    # Large corpus (NLP-14): fit on a random sample of this many documents, then
+    # assign all of them. Blank = fit on everything (fine up to ~100k sentences).
+    # Keeps memory and topic count stable; with ~500k sentences use about 60000.
+    fit_sample: 60000
     seed: 42
     wide_top_n: 20             # topic_<id>_share columns in nlp_call_scores.csv
     extra_stop_words: []       # added to English + earnings-call filler words

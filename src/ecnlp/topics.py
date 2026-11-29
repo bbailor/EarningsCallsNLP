@@ -86,7 +86,7 @@ def bertopic_fitter(cfg: Config, corpus: str) -> TopicFitter:
         embeddings = _cached_embeddings(model_dir, emb_name, docs, embedder)
 
         stop = sorted(set(ENGLISH_STOP_WORDS) | set(DEFAULT_STOP_WORDS) | set(tcfg.get("extra_stop_words") or []))
-        vectorizer = CountVectorizer(stop_words=stop, ngram_range=(1, 2), min_df=int(tcfg.get("min_df", 1)))
+        vectorizer = CountVectorizer(stop_words=stop, ngram_range=(1, 2), min_df=int(tcfg.get("min_df", 5)))
         nr_topics = tcfg.get("nr_topics") or None
         model = BERTopic(
             embedding_model=embedder,
@@ -98,7 +98,17 @@ def bertopic_fitter(cfg: Config, corpus: str) -> TopicFitter:
             top_n_words=int(tcfg.get("top_n_words", 10)),
             nr_topics=int(nr_topics) if str(nr_topics).isdigit() else nr_topics,
         )
-        topics, probs = model.fit_transform(docs, embeddings)
+        fit_n = int(tcfg.get("fit_sample") or 0)
+        if fit_n and len(docs) > fit_n:
+            # Large corpus: fit on a seeded random sample (bounded memory and time), then
+            # assign every document with the fitted model (UMAP transform + HDBSCAN approximate_predict).
+            idx = np.sort(np.random.default_rng(seed).choice(len(docs), fit_n, replace=False))
+            log.info("Topics: fitting on a random sample of %d of %d documents, then assigning all", fit_n, len(docs))
+            model.fit([docs[i] for i in idx], embeddings[idx])
+            topics, probs = model.transform(docs, embeddings)
+            topics = [int(t) for t in topics]
+        else:
+            topics, probs = model.fit_transform(docs, embeddings)
         if tcfg.get("reduce_outliers", True) and -1 in topics and len(set(topics)) > 1:
             # Reassign outliers (-1) to their nearest topic; probabilities no longer apply to those docs.
             new = model.reduce_outliers(docs, topics, strategy="embeddings", embeddings=embeddings)
