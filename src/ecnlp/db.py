@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS calls (
     n_words              INTEGER,
     n_words_ex_operator  INTEGER,
     n_ai_sentences       INTEGER,
+    n_tech_sentences     INTEGER,               -- non-boilerplate sentences with any NLP-13 term
     status               TEXT,                  -- ok / no_text / error / pending
     status_detail        TEXT,
     pulled_at            TEXT,
@@ -99,8 +100,11 @@ CREATE TABLE IF NOT EXISTS sentences (
     text          TEXT,
     n_words       INTEGER,
     is_boilerplate INTEGER,                     -- safe-harbor / forward-looking disclaimer
-    has_ai_term   INTEGER,
-    ai_terms      TEXT,                         -- pipe-separated matched terms
+    has_ai_term   INTEGER,                      -- any term in cleaning.ai_categories
+    ai_terms      TEXT,                         -- pipe-separated matched AI terms
+    has_tech_term INTEGER,                      -- any term in cleaning.tech_terms (NLP-13)
+    tech_terms    TEXT,                         -- pipe-separated matched terms, all categories
+    tech_categories TEXT,                       -- pipe-separated categories, e.g. ai_general|genai_llm
     FOREIGN KEY (segment_id) REFERENCES segments(segment_id)
 );
 CREATE INDEX IF NOT EXISTS ix_sentences_call ON sentences(call_id);
@@ -190,7 +194,25 @@ def connect(db_path: Path) -> sqlite3.Connection:
     con.execute("PRAGMA foreign_keys = OFF")   # stages can run independently
     con.execute("PRAGMA journal_mode = WAL")
     con.executescript(SCHEMA)
+    _add_missing_columns(con)
     return con
+
+
+# Columns added after the first release. CREATE TABLE IF NOT EXISTS does not
+# touch an existing table, so older databases get them with ALTER TABLE.
+_ADDED_COLUMNS = {
+    "sentences": {"has_tech_term": "INTEGER", "tech_terms": "TEXT", "tech_categories": "TEXT"},
+    "calls": {"n_tech_sentences": "INTEGER"},
+}
+
+
+def _add_missing_columns(con: sqlite3.Connection) -> None:
+    for table, cols in _ADDED_COLUMNS.items():
+        have = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+        for col, typ in cols.items():
+            if col not in have:
+                con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
+    con.commit()
 
 
 def upsert(con: sqlite3.Connection, table: str, rows: Sequence[dict], conflict_cols: Iterable[str] | None = None) -> int:

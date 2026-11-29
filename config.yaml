@@ -93,24 +93,85 @@ market:
 # ---------------------------------------------------------------------------
 cleaning:
   drop_operator_segments: true
-  # Preliminary AI keyword dictionary (finalised in POT-02). Each entry is a
-  # regular expression matched on word boundaries. Case-sensitive terms avoid
-  # false hits like "ml" (millilitres) or "Ai" as a name.
-  ai_terms_case_sensitive: ['AI', 'A\.I\.', 'Gen ?AI', 'ML', 'LLMs?', 'GPT(-?\d+)?']
-  ai_terms_case_insensitive:
-    - artificial intelligence
-    - machine learning
-    - generative ai
-    - large language models?
-    - deep learning
-    - neural networks?
-    - agentic
-    - ai agents?
-    - copilots?
-    - chatbots?
-    - computer vision
-    - natural language processing
-    - predictive analytics
+  # NLP-13 technology and fintech dictionary (replaces the POT-02 AI list).
+  # Every entry is a regular expression matched on word boundaries. Per category:
+  #   case_sensitive    exact case (avoids "ml" millilitres, "Ai" as a name)
+  #   case_insensitive  any case
+  #   needs_context     counts only if the same sentence also has a direct term
+  #                     from any category (bare "agents" is usually human agents)
+  #   exclude           a hit inside one of these phrases is dropped
+  # A sentence can match several categories. Terms were chosen from hits in our
+  # transcripts (2026-11-28); check precision with scripts/tech_precision_sample.py.
+  tech_terms:
+    ai_general:
+      case_sensitive: ['AI', 'A\.I\.', 'ML']
+      case_insensitive:
+        - artificial intelligence
+        - machine learning
+        - deep learning
+        - neural networks?
+        - computer vision
+        - natural language processing
+        - predictive analytics
+        - inference              # AI model serving; 557 hits, all AI in our sample
+    genai_llm:
+      case_sensitive: ['Gen ?AI', 'LLMs?', '(?:Chat)?GPT(?:-?\d+[a-z]?)?', 'Gemini', 'Llama', 'OpenAI']
+      case_insensitive:
+        - generative ai
+        - large language models?
+        - foundation(?:al)? models?
+        - frontier models?
+        - copilots?
+        - chatbots?
+    ai_agents:
+      case_insensitive:
+        - agentic
+        - ai agents?
+        - autonomous agents?
+      needs_context: ['agents?']
+      exclude:
+        - (?:sales|insurance|travel|real estate|transfer|paying|leasing|booking|independent|registered|free) agents?
+        - agents? of change
+    crypto_blockchain:
+      case_sensitive: ['DeFi', 'NFTs?', 'CBDCs?', 'JPM Coin', 'Kinexys', 'Onyx']
+      case_insensitive:
+        - crypto
+        - cryptocurrenc(?:y|ies)
+        - crypto ?mining
+        - bitcoins?
+        - ethereum
+        - blockchains?
+        - stable ?coins?
+        - digital assets?
+        - tokeni[sz]ation
+        - tokeni[sz]ed (?:deposits?|assets?|securities|funds?|money)
+        - distributed ledgers?
+        - web ?3
+        - digital currenc(?:y|ies)
+    fintech_other:
+      case_sensitive: ['(?:Apple|Google|Amazon|Samsung) Pay', '(?:Apple|Google) Wallet', 'Apple (?:Card|Cash)', 'Zelle', 'Venmo', 'PayPal', 'BNPL']
+      case_insensitive:
+        - fin ?techs?
+        - digital payments?
+        - mobile payments?
+        - real[- ]time payments?
+        - instant payments?
+        - contactless payments?
+        - tap to pay
+        - peer[- ]to[- ]peer payments?
+        - buy now,? pay later
+        - pay later
+        - digital wallets?
+        - mobile wallets?
+        - embedded (?:finance|payments)
+        - open banking
+        - neobanks?
+        - (?:digital|mobile|online) banking
+        - robo[- ]?advis[oe]rs?
+      exclude:
+        - wallet share
+  # Categories that set has_ai_term / ai_terms (the AI-only variables keep their meaning)
+  ai_categories: [ai_general, genai_llm, ai_agents]
 
 # ---------------------------------------------------------------------------
 # Event windows (market reaction around each call)

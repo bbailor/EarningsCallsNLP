@@ -150,6 +150,69 @@ def build_ai_matcher(case_sensitive: Iterable[str], case_insensitive: Iterable[s
     return match
 
 
+# ------------------------------------------------- technology dictionary (NLP-13)
+AI_CATEGORIES = ("ai_general", "genai_llm", "ai_agents")
+TechMatcher = Callable[[str], list[tuple[str, str]]]
+
+
+def tech_spec(cleaning: dict) -> dict[str, dict]:
+    """The `tech_terms` dictionary from config, or the old flat AI list as one `ai_general` category."""
+    spec = cleaning.get("tech_terms")
+    if spec:
+        return spec
+    return {"ai_general": {"case_sensitive": cleaning.get("ai_terms_case_sensitive") or [],
+                           "case_insensitive": cleaning.get("ai_terms_case_insensitive") or []}}
+
+
+def _bounded(terms: Iterable[str], flags: int = 0) -> re.Pattern | None:
+    terms = sorted((t for t in (terms or []) if t), key=len, reverse=True)
+    return re.compile(rf"(?<!\w)(?:{'|'.join(terms)})(?!\w)", flags) if terms else None
+
+
+def build_tech_matcher(spec: dict[str, dict]) -> TechMatcher:
+    """Compile the categorized dictionary into a function text -> [(category, term), ...].
+
+    Direct terms (case_sensitive / case_insensitive) match on their own.
+    `needs_context` terms count only when the sentence already has a direct hit
+    in some category. A hit whose span overlaps one of its category's `exclude`
+    phrases is dropped. Each (category, term) pair is returned once, in order found;
+    case-insensitive terms are lower-cased.
+    """
+    compiled = []
+    for cat, entry in spec.items():
+        entry = entry or {}
+        compiled.append((
+            cat,
+            [p for p in (_bounded(entry.get("case_sensitive")),
+                         _bounded(entry.get("case_insensitive"), re.IGNORECASE)) if p],
+            _bounded(entry.get("needs_context"), re.IGNORECASE),
+            _bounded(entry.get("exclude"), re.IGNORECASE),
+        ))
+
+    def hits(text: str, cat: str, pat: re.Pattern, excl: re.Pattern | None, out: list) -> None:
+        blocked = [m.span() for m in excl.finditer(text)] if excl else []
+        for m in pat.finditer(text):
+            if any(m.start() < e and s < m.end() for s, e in blocked):
+                continue
+            term = m.group(0).lower() if pat.flags & re.IGNORECASE else m.group(0)
+            if (cat, term) not in out:
+                out.append((cat, term))
+
+    def match(text: str) -> list[tuple[str, str]]:
+        text = text or ""
+        found: list[tuple[str, str]] = []
+        for cat, direct, _, excl in compiled:
+            for p in direct:
+                hits(text, cat, p, excl, found)
+        if found:
+            for cat, _, ctx, excl in compiled:
+                if ctx:
+                    hits(text, cat, ctx, excl, found)
+        return found
+
+    return match
+
+
 # --------------------------------------------------------------- fiscal period
 _Q_PATTERNS = [
     re.compile(r"\bQ([1-4])\s*(?:FY\s*)?'?(\d{2,4})\b", re.IGNORECASE),        # Q3 2025 / Q3 FY25

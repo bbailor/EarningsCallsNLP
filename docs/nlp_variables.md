@@ -24,11 +24,21 @@ Settings quoted below are the current values in `config.yaml`. If a setting chan
 
 **Boilerplate.** $b(s) = 1$ if sentence $s$ matches the safe-harbor pattern (forward-looking statements, safe harbor, "actual results may differ materially", non-GAAP reconciliation, "this call is being recorded", Form 10-K/10-Q, etc.; `cleaning.is_boilerplate`).
 
-**AI term flag.** $a(s) = 1$ if sentence $s$ contains at least one term from the AI keyword dictionary (`cleaning.build_ai_matcher`), matched on word boundaries:
-- case-sensitive: `AI`, `A.I.`, `GenAI`/`Gen AI`, `ML`, `LLM(s)`, `GPT`(`-n`)
-- case-insensitive: artificial intelligence, machine learning, generative ai, large language model(s), deep learning, neural network(s), agentic, ai agent(s), copilot(s), chatbot(s), computer vision, natural language processing, predictive analytics
+**Technology dictionary (NLP-13).** `cleaning.tech_terms` in `config.yaml` groups regular-expression terms into categories $k \in K_{\text{tech}}$ = {`ai_general`, `genai_llm`, `ai_agents`, `crypto_blockchain`, `fintech_other`} (`cleaning.build_tech_matcher`). Terms match on word boundaries, either case-sensitive (`AI`, `ML`, `LLM(s)`, `Gemini`, `Apple Pay`, ...) or case-insensitive (artificial intelligence, inference, generative ai, agentic, blockchain, stablecoin, fintech, ...); `config.yaml` holds the full list. Two rules limit false hits:
+- *Context terms.* A `needs_context` term (bare "agent(s)") counts only if the same sentence has a direct term from some category.
+- *Exclusions.* A hit inside one of its category's `exclude` phrases is dropped ("sales agents", "insurance agents", "wallet share", ...).
 
-The matched terms are stored pipe-separated in `ai_terms`.
+The category flag is $t_k(s) = 1$ if sentence $s$ has at least one counted hit in category $k$. A sentence can be in several categories.
+
+| Variable | Definition |
+| --- | --- |
+| `tech_categories` | Categories with $t_k(s)=1$, pipe-separated in `config.yaml` order |
+| `tech_terms` | Matched terms across all categories, pipe-separated (case-insensitive terms lower-cased) |
+| `has_tech_term` | $t(s) = \max_k t_k(s)$ |
+
+**AI term flag.** $a(s) = \max_{k \in K_{\text{AI}}} t_k(s)$ with $K_{\text{AI}}$ = `cleaning.ai_categories` = {`ai_general`, `genai_llm`, `ai_agents`}. The matched AI terms are stored pipe-separated in `ai_terms`. From 2026-11-28 the AI list is wider than the POT-02 list it replaced (it adds inference, Gemini, Llama, OpenAI, foundation/frontier models and context-dependent "agents"): 8,305 AI sentences in the current sample versus 7,207 before, with no sentence losing its flag. Results from before and after the change are not directly comparable.
+
+Precision check: `scripts/tech_precision_sample.py` draws 100 random hits plus 25 per category to `data/checks/nlp13_precision_sample.csv` for hand-checking (target: at least 90% real technology mentions).
 
 **Analysis sentences.** Sentiment uses
 $$S_c = \{\, s \in c : b(s) = 0,\ w(s) \ge 3 \,\}$$
@@ -46,6 +56,7 @@ Source: `calls` table, `data/processed/calls_master.csv` and `nlp_call_scores.cs
 | `n_sentences` | Number of sentences in non-operator turns, **including** boilerplate. |
 | `n_words_ex_operator` | $\sum_{g} w(g)$ over all non-operator turns $g$ of the call. |
 | `n_ai_sentences` | $\sum_{s \in c} a(s)\,(1 - b(s))$: non-boilerplate sentences with an AI term. Not filtered by length. |
+| `n_tech_sentences` | $\sum_{s \in c} t(s)\,(1 - b(s))$: non-boilerplate sentences with a term from any technology category. |
 | `ai_sentences_per_1000_words` | $\dfrac{\texttt{n\_ai\_sentences}}{\texttt{n\_words\_ex\_operator}} \times 1000$; missing if the denominator is 0. AI intensity, comparable across calls of different length. |
 
 ## 3. FinBERT sentiment

@@ -11,4 +11,8 @@ slurm-*.out
 .DS_Store
 CLAUDE.local.md
 .claude/settings.local.json
-docs/memory/sprint-report-format.md
+# Claude memory and instructions (kept locally, not in the repo)
+CLAUDE.md
+.claude/
+docs/memory/
+docs/claude-project-instructions.md

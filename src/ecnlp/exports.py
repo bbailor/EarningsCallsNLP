@@ -101,7 +101,7 @@ def export_all(cfg: Config, con: sqlite3.Connection) -> dict[str, str]:
 def coverage_report(con: sqlite3.Connection) -> pd.DataFrame:
     has_er = con.execute("SELECT name FROM sqlite_master WHERE name='event_returns'").fetchone()
     er = db.read_df(con, "SELECT * FROM event_returns") if has_er else pd.DataFrame()
-    calls = db.read_df(con, "SELECT ticker, call_id, status, n_ai_sentences FROM calls")
+    calls = db.read_df(con, "SELECT ticker, call_id, status, n_ai_sentences, n_tech_sentences FROM calls")
     cos = db.read_df(con, "SELECT ticker, company_name, n_calls_api, n_calls_ai, yf_symbol, yf_status FROM companies")
     rows = []
     for t in sorted(set(cos["ticker"]) | set(calls["ticker"])):
@@ -120,6 +120,7 @@ def coverage_report(con: sqlite3.Connection) -> pd.DataFrame:
             "calls_error": int((c["status"] == "error").sum()),
             "calls_pending": int((c["status"] == "pending").sum()),
             "calls_with_ai_keyword": int((c["n_ai_sentences"].fillna(0) > 0).sum()),
+            "calls_with_tech_keyword": int((c["n_tech_sentences"].fillna(0) > 0).sum()),
             "yf_status": co["yf_status"].iloc[0] if len(co) else None,
             "events_all_windows": int(cars.notna().all(axis=1).sum()) if len(cars) and cars.shape[1] else 0,
         })

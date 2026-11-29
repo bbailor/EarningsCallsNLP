@@ -39,6 +39,49 @@ def test_ai_matcher_word_boundaries_and_case():
     assert m("New Copilots for LLMs") == ["LLMs", "copilots"]
 
 
+def test_tech_matcher_categories_context_and_excludes():
+    import yaml
+    from pathlib import Path
+
+    from ecnlp.cleaning import build_tech_matcher, tech_spec
+
+    cleaning = yaml.safe_load((Path(__file__).resolve().parents[1] / "config.yaml").read_text())["cleaning"]
+    m = build_tech_matcher(tech_spec(cleaning))
+    cats = lambda t: {c for c, _ in m(t)}
+
+    assert cats("Generative AI on Gemini drives growth") == {"ai_general", "genai_llm"}
+    assert ("ai_agents", "agents") in m("Customers built AI tools and agents on Foundry")
+    assert cats("Our sales agents and travel agents had a record quarter") == set()        # no tech context
+    assert ("ai_agents", "agents") not in m("AI helps our insurance agents close faster")   # excluded phrase
+    assert cats("We ranked #1 with a wallet share of 8.4%") == set()
+    assert cats("Apple Pay and digital wallets keep growing") == {"fintech_other"}
+    assert cats("Stablecoin and tokenized deposits on Kinexys") == {"crypto_blockchain"}
+    assert cats("Lease payments and monthly payments rose") == set()
+    assert cats("200 ml of solution, said Ai") == set()
+
+
+def test_tech_spec_falls_back_to_flat_ai_list():
+    from ecnlp.cleaning import build_tech_matcher, tech_spec
+
+    spec = tech_spec({"ai_terms_case_sensitive": ["AI"], "ai_terms_case_insensitive": ["machine learning"]})
+    assert list(spec) == ["ai_general"]
+    assert build_tech_matcher(spec)("AI and Machine Learning") == [("ai_general", "AI"),
+                                                                   ("ai_general", "machine learning")]
+
+
+def test_old_database_gets_new_columns(tmp_path):
+    p = tmp_path / "old.sqlite"
+    con = sqlite3.connect(p)
+    con.execute("CREATE TABLE sentences (sentence_id TEXT PRIMARY KEY, call_id INTEGER, has_ai_term INTEGER)")
+    con.execute("CREATE TABLE calls (call_id INTEGER PRIMARY KEY, ticker TEXT, call_date_et TEXT)")
+    con.commit()
+    con.close()
+    con = db.connect(p)
+    assert {"has_tech_term", "tech_terms", "tech_categories"} <= {r[1] for r in con.execute("PRAGMA table_info(sentences)")}
+    assert "n_tech_sentences" in {r[1] for r in con.execute("PRAGMA table_info(calls)")}
+    con.close()
+
+
 def test_boilerplate_and_normalize():
     assert is_boilerplate("This call contains forward-looking statements.")
     assert not is_boilerplate("Revenue grew 10%.")
