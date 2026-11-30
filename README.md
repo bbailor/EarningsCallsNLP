@@ -65,6 +65,20 @@ Caveats to discuss as a team:
 - The NLP stages only cover the configured tickers and date range, so leftover pilot calls in the database (e.g. CAT) are excluded.
 - Section split: Q&A starts at the first analyst turn **after an executive has spoken**. Without that guard, IR heads the API tags as `analyst` (NVIDIA) made whole calls "Q&A".
 
+## Model checks (Sprint 3): NLP-17, NLP-18, NLP-19/20
+
+Run after `pipeline nlp`. Each check draws a sample to hand-label in `data/checks/`, then scores it and writes a report to `data/processed/evaluation/`. Labeling rules and details are in [`docs/model_checks.md`](docs/model_checks.md).
+
+```bash
+python -m ecnlp.model_checks finbert sample     # NLP-17: 150 sentences to label positive/negative/neutral
+python -m ecnlp.model_checks finbert score      #   accuracy, macro-F1, confusion matrix, keep-or-fine-tune
+python -m ecnlp.model_checks topics fit         # NLP-18: technology-only BERTopic model
+python -m ecnlp.model_checks topics sample      #   readable labels + 20 passages per topic to check
+python -m ecnlp.model_checks topics score
+python -m ecnlp.model_checks levels sample      # NLP-19: 400 technology passages to label Level 0-3
+python -m ecnlp.model_checks levels train       # NLP-20: TF-IDF + logistic regression / SVM, split by call
+```
+
 ## How the earningscalls.dev pull works (and stays inside the Ultra quota)
 
 Ultra = **60 req/min, 20,000 req/month**, and 400/404 responses still count. The pipeline therefore:

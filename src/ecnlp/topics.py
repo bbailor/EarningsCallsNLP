@@ -7,6 +7,10 @@ per topic) and `topic_assignments` (one row per document), both keyed by
 
 * sentences    - non-boilerplate sentences with at least `min_words` words
 * ai_contexts  - AI-term sentences with surrounding context (AI themes only)
+* tech_contexts - every NLP-13 technology/fintech sentence with context; fit as a
+                 second, technology-only model by the NLP-18 check
+                 (python -m ecnlp.model_checks topics fit), settings in
+                 nlp.topic_check.tech_model
 
 Unlike sentiment this stage refits from scratch on every run: adding calls
 changes the clusters. Sentence embeddings are cached under
@@ -27,12 +31,12 @@ import pandas as pd
 
 from . import db
 from .config import Config
-from .exports import build_ai_contexts
+from .exports import build_ai_contexts, build_contexts
 from .sentiment import pick_device, scoped_call_ids
 
 log = logging.getLogger(__name__)
 
-CORPORA = ("sentences", "ai_contexts")
+CORPORA = ("sentences", "ai_contexts", "tech_contexts")
 # docs -> (topic id per doc, probability per doc or None, topic info with
 # columns topic_id, name, n_docs, top_words, representative_doc)
 TopicFitter = Callable[[list[str]], tuple[list[int], Any, pd.DataFrame]]
@@ -48,28 +52,30 @@ DEFAULT_STOP_WORDS = [
 ]
 
 
-def load_corpus(cfg: Config, con: sqlite3.Connection, corpus: str) -> pd.DataFrame:
+def load_corpus(cfg: Config, con: sqlite3.Connection, corpus: str, tcfg: dict | None = None) -> pd.DataFrame:
     """Documents to model: unit_id, call_id, text (scoped to the configured sample)."""
-    docs = _load_corpus(cfg, con, corpus)
+    docs = _load_corpus(cfg, con, corpus, tcfg)
     return docs[docs["call_id"].isin(scoped_call_ids(cfg, con))].reset_index(drop=True)
 
 
-def _load_corpus(cfg: Config, con: sqlite3.Connection, corpus: str) -> pd.DataFrame:
-    tcfg = cfg.nlp.get("topics") or {}
+def _load_corpus(cfg: Config, con: sqlite3.Connection, corpus: str, tcfg: dict | None = None) -> pd.DataFrame:
+    tcfg = tcfg if tcfg is not None else (cfg.nlp.get("topics") or {})
     if corpus == "sentences":
         return db.read_df(con, "SELECT sentence_id AS unit_id, call_id, text FROM sentences "
                                "WHERE is_boilerplate=0 AND n_words>=? ORDER BY call_id, segment_id, sent_idx",
                           (int(tcfg.get("min_words", 8)),))
-    if corpus == "ai_contexts":
-        ctx = build_ai_contexts(con, window=int((cfg.nlp.get("sentiment") or {}).get("context_window", 1)))
+    if corpus in ("ai_contexts", "tech_contexts"):
+        window = int((cfg.nlp.get("sentiment") or {}).get("context_window", 1))
+        ctx = (build_ai_contexts(con, window=window) if corpus == "ai_contexts"
+               else build_contexts(con, window=window, flag="has_tech_term"))
         if ctx.empty:
             return pd.DataFrame(columns=["unit_id", "call_id", "text"])
         return pd.DataFrame({"unit_id": ctx["sentence_id"], "call_id": ctx["call_id"], "text": ctx["context_text"]})
     raise ValueError(f"nlp.topics.corpus must be one of {CORPORA}, got {corpus!r}")
 
 
-def bertopic_fitter(cfg: Config, corpus: str) -> TopicFitter:
-    tcfg = cfg.nlp.get("topics") or {}
+def bertopic_fitter(cfg: Config, corpus: str, tcfg: dict | None = None) -> TopicFitter:
+    tcfg = tcfg if tcfg is not None else (cfg.nlp.get("topics") or {})
     emb_name = tcfg.get("embedding_model", "sentence-transformers/all-MiniLM-L6-v2")
     seed = int(tcfg.get("seed", 42))
     model_dir = cfg.paths.models
@@ -152,10 +158,15 @@ def _cached_embeddings(model_dir: Path, emb_name: str, docs: list[str], embedder
     return emb
 
 
-def fit_topics(cfg: Config, con: sqlite3.Connection, fitter: TopicFitter | None = None) -> dict[str, Any]:
-    tcfg = cfg.nlp.get("topics") or {}
+def fit_topics(cfg: Config, con: sqlite3.Connection, fitter: TopicFitter | None = None,
+               tcfg: dict | None = None) -> dict[str, Any]:
+    """Fit BERTopic and replace this corpus's rows in `topics` / `topic_assignments`.
+
+    `tcfg` replaces nlp.topics (the NLP-18 technology model passes its own settings).
+    """
+    tcfg = tcfg if tcfg is not None else (cfg.nlp.get("topics") or {})
     corpus = tcfg.get("corpus", "sentences")
-    docs = load_corpus(cfg, con, corpus)
+    docs = load_corpus(cfg, con, corpus, tcfg)
     min_docs = int(tcfg.get("min_docs", 200))
     if len(docs) < min_docs:
         log.warning("Topics: only %d %s documents (< nlp.topics.min_docs=%d); skipping BERTopic",
@@ -163,7 +174,7 @@ def fit_topics(cfg: Config, con: sqlite3.Connection, fitter: TopicFitter | None 
         return {"corpus": corpus, "docs": len(docs), "topics": 0, "skipped": True}
 
     log.info("Topics: fitting BERTopic on %d %s documents", len(docs), corpus)
-    fitter = fitter or bertopic_fitter(cfg, corpus)
+    fitter = fitter or bertopic_fitter(cfg, corpus, tcfg)
     topics, probs, info = fitter(docs["text"].tolist())
     if len(topics) != len(docs):
         raise ValueError(f"Topic fitter returned {len(topics)} assignments for {len(docs)} documents")
