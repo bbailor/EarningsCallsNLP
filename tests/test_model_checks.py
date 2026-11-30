@@ -134,15 +134,29 @@ def test_auto_label_and_diversity():
     assert tc.topic_diversity(pd.Series(["a|b|c", "a|d|e"]), n=3) == pytest.approx(5 / 6)
 
 
-# ---------------------------------------------------------------- NLP-19 / NLP-20
+# ---------------------------------------------------------------- NLP-20 (labels from ecnlp.labeling)
 
-def test_level_label_sample(prepared, tmp_path):  # noqa: F811
-    cfg, con = prepared
-    cfg.nlp["level_classifier"] = {"sample_size": 5, "min_per_category": 1, "max_per_call": 2}
-    s = pd.read_csv(lc.write_label_sample(cfg, con, tmp_path))
-    assert 0 < len(s) <= 5 and s["passage"].notna().all() and s["level"].isna().all()
-    assert (s.groupby("call_id").size() <= 2).all()
+def test_nlp19_labels_priority_and_x(cfg_path):
+    from ecnlp import labeling
+    from ecnlp.config import load_config
 
+    cfg = load_config(cfg_path)
+    d = cfg.paths.root / "labels"
+    d.mkdir(parents=True)
+    pd.DataFrame({"passage_id": ["p1", "p2", "p3", "p4"], "call_id": [1, 1, 2, 2], "ticker": "X",
+                  "passage": ["a", "b", "c", "d"]}).to_csv(d / "passages.csv", index=False)
+    _, _, sha = labeling.load_guide(labeling.settings(cfg))
+    pd.DataFrame({"passage_id": ["p1", "p2", "p3", "p3", "p4"], "level": ["0", "1", "1", "2", "X"],
+                  "guide_sha256": [sha, sha, sha, sha, sha],
+                  "labeled_at": ["t1", "t1", "t1", "t2", "t1"]}).to_csv(d / "llm_labels.csv", index=False)
+    pd.DataFrame({"passage_id": ["p1"], "level": [3]}).to_excel(d / "human_labels_A.xlsx", sheet_name="Labels",
+                                                               index=False)
+    out = lc.load_nlp19_labels(cfg).set_index("passage_id")
+    assert list(out.index) == ["p1", "p2", "p3"]                        # p4 is X -> left out
+    assert out.loc["p1", "level"] == 3 and out.loc["p1", "label_source"] == "human_A"   # human beats AI
+    assert out.loc["p3", "level"] == 2                                  # latest AI label wins
+    cfg.nlp["level_classifier"] = {"label_priority": ["ai", "human_A"]}
+    assert lc.load_nlp19_labels(cfg).set_index("passage_id").loc["p1", "level"] == 0
 
 def _synthetic_levels(n_calls: int = 20, per_call: int = 6) -> pd.DataFrame:
     words = {0: "we mention ai briefly", 1: "we plan to explore ai next year",
@@ -152,8 +166,8 @@ def _synthetic_levels(n_calls: int = 20, per_call: int = 6) -> pd.DataFrame:
     for c in range(n_calls):
         for i in range(per_call):
             lev = int(rng.integers(0, 4))
-            rows.append({"sentence_id": f"{c}-{i}", "call_id": c, "ticker": "X", "passage": f"{words[lev]} item{i}",
-                         "level": str(lev), "level_2": str(lev) if i == 0 else ""})
+            rows.append({"passage_id": f"{c}-{i}", "call_id": c, "ticker": "X", "passage": f"{words[lev]} item{i}",
+                         "level": str(lev), "label_source": "human_A" if i < 3 else "ai"})
     return pd.DataFrame(rows)
 
 
@@ -172,7 +186,7 @@ def test_level_classifier_split_by_call(cfg_path, tmp_path):
     assert len(preds) == r["test"]["passages"]
     best = r["held_out"][r["best_model"]]
     assert best["accuracy"] > r["held_out"]["majority"]["accuracy"] and best["macro_f1"] > 0.9
-    assert r["cohen_kappa"] == 1.0
+    assert r["held_out_human"]["majority"]["n"] == int((preds["label_source"] == "human_A").sum())
     assert (tmp_path / "models" / "level_classifier.joblib").exists()
     report = (tmp_path / "eval" / "nlp20_level_classifier.md").read_text()
     assert "Held-out calls" in report and "Most common level" in report
@@ -195,4 +209,3 @@ def test_cli_run_samples_into_checks_dir(prepared):  # noqa: F811
     score_sentiment(cfg, con, FakeScorer())
     out = run(cfg, con, "finbert", "sample")
     assert out["sample"].endswith("checks/nlp17_finbert_sample.csv")
-    assert run(cfg, con, "levels", "sample")["sample"].endswith("checks/nlp19_level_labels.csv")

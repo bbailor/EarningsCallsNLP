@@ -1,6 +1,6 @@
 # Sprint 3 model checks: how to run them and how to label
 
-Covers NLP-17 (check FinBERT), NLP-18 (check BERTopic) and NLP-20 (simple Level 0-3 classifier), plus the NLP-19 labeling sample that NLP-20 needs. The code is in `src/ecnlp/finbert_check.py`, `topic_check.py`, `level_classifier.py` and `evaluation.py`, the command is `python -m ecnlp.model_checks`, and the settings are under `nlp.finbert_check`, `nlp.topic_check` and `nlp.level_classifier` in `config.yaml`.
+Covers NLP-17 (check FinBERT), NLP-18 (check BERTopic) and NLP-20 (simple Level 0-3 classifier). NLP-19, the Level 0-3 labels NLP-20 trains on, is done with `python -m ecnlp.labeling` (Gemini labeler plus blind human sheets; rules in [`labeling_guide.md`](labeling_guide.md)). The code is in `src/ecnlp/finbert_check.py`, `topic_check.py`, `level_classifier.py` and `evaluation.py`, the command is `python -m ecnlp.model_checks`, and the settings are under `nlp.finbert_check`, `nlp.topic_check` and `nlp.level_classifier` in `config.yaml`.
 
 Run everything from the repo root with the venv active, after `python -m ecnlp.pipeline nlp`. Each `sample` command writes a CSV to `data/checks/` and refuses to overwrite one that exists, so hand labels are never lost. Each `score` or `train` command writes a Markdown report, a JSON file and CSVs to `data/processed/evaluation/`. The draws use fixed seeds, so the same database gives the same sample.
 
@@ -62,29 +62,24 @@ python -m ecnlp.model_checks topics sample --corpus sentences  # same check on t
 
 After changing a setting, refit, re-sample (rename the old CSVs first) and re-check.
 
-## NLP-19 / NLP-20: Level 0-3 labels and the classifier
+## NLP-20: the Level 0-3 classifier
 
 ```
-python -m ecnlp.model_checks levels sample   # data/checks/nlp19_level_labels.csv (400 passages)
+python -m ecnlp.labeling sample              # NLP-19 (see README and labeling_guide.md)
+python -m ecnlp.labeling llm
+python -m ecnlp.labeling sheets              # then two people fill human_labels_A.xlsx / _B.xlsx
+python -m ecnlp.labeling agree               # kappa between labelers
 python -m ecnlp.model_checks levels train    # data/processed/evaluation/nlp20_level_classifier.md
 ```
 
-**The sample:** technology passages (the NLP-13 sentence in `sentence`, with one sentence of context in `passage`), at most 3 per call. It includes at least 40 per technology category, so crypto, fintech and AI-agent passages are labeled too.
-
-**Labeling (`level` column, 0-3), about the technology in the `sentence`:**
-
-| Level | Meaning | Example |
-| --- | --- | --- |
-| 0 | Mention only: the word appears, with no plan or use | "AI is a big theme across the industry." |
-| 1 | Plans to use: intent, exploring, investing, piloting with no result | "We are exploring generative AI for our service teams." |
-| 2 | Explains a specific use: what it does and where, but no result | "We use machine learning to route customer calls to the right agent." |
-| 3 | Implemented with evidence or results: numbers, outcomes or scale | "Our AI forecasting cut inventory by 8% across 40 warehouses." |
-
-- If two levels fit, take the lower one unless the higher one's evidence is stated in the passage.
-- **Second annotator:** a second person fills `level_2` on about 100 passages without looking at `level`. The report gives Cohen's kappa for those rows.
+**Which labels it uses:** `levels train` reads the NLP-19 files in `data/labels/`: `passages.csv`, `llm_labels.csv` (the latest AI label under the current guide) and the two human sheets.
+- **One label per passage:** the first source in `nlp.level_classifier.label_priority` that has one. The default order is human_A, then human_B, then the AI.
+- **X is left out:** passages labeled X (not technology) are dropped.
+- **Your own file:** to train on a different labeled CSV, pass `--file path.csv`. It needs `passage_id`, `call_id`, `passage` and `level` columns.
 
 **The classifier:** TF-IDF on words and two-word phrases, with logistic regression and with a linear SVM (both class-balanced).
 - **Split by call:** about 20% of calls are held out as the test set, and no passage from those calls is used for training.
 - **Model choice:** 5-fold cross-validation grouped by call, on the training calls only.
-- **The report:** accuracy and macro-F1 on the held-out calls for both models and for the always-the-most-common-level baseline, with 95% intervals that resample calls. It also gives the confusion matrix, McNemar's test against the baseline and Cohen's kappa.
+- **The report:** accuracy and macro-F1 on the held-out calls for both models and for the always-the-most-common-level baseline, with 95% intervals that resample calls. It repeats the scores for the human-labeled held-out passages alone (when there are at least 10), because the AI labels are not ground truth. It also gives the confusion matrix and McNemar's test against the baseline.
 - **The final model:** the chosen model is refit on every label and saved to `data/models/level_classifier.joblib`.
+- **Agreement between labelers** (Cohen's kappa) comes from `python -m ecnlp.labeling agree`.
