@@ -65,6 +65,22 @@ Caveats to discuss as a team:
 - The NLP stages only cover the configured tickers and date range, so leftover pilot calls in the database (e.g. CAT) are excluded.
 - Section split: Q&A starts at the first analyst turn **after an executive has spoken**. Without that guard, IR heads the API tags as `analyst` (NVIDIA) made whole calls "Q&A".
 
+## Level 0–3 technology labels (NLP-19): AI labeler, human check
+
+Rules are in [`docs/labeling_guide.md`](docs/labeling_guide.md) (0 mention only, 1 plans to use, 2 specific use, 3 implemented with evidence, X not technology). The guide is sent to the model word for word, so the AI and the human labelers follow the same rules.
+
+```bash
+# once: put GEMINI_API_KEY=... in .env (free key from Google AI Studio)
+python -m ecnlp.labeling models        # check the key; shows which Flash-Lite model "auto" uses
+python -m ecnlp.labeling sample        # 400 executive passages, fixed seed -> data/labels/passages.csv
+python -m ecnlp.labeling llm --limit 20  # small test run; read the results before labeling everything
+python -m ecnlp.labeling llm           # label the rest (resumes; re-run tomorrow if the daily quota runs out)
+python -m ecnlp.labeling sheets        # blind sheets human_labels_A.xlsx / _B.xlsx (same 120 passages)
+python -m ecnlp.labeling agree         # kappa, weighted kappa and confusion matrices for every pair
+```
+
+`llm_labels.csv` records the level, a supporting quote, a one-line reason, the exact model version, and the guide version and hash for every passage. Changing the guide re-labels under the new version on the next `llm` run (old labels stay in the file). After the first run, pin the model name that `auto` picked in `config.yaml` (`labeling.llm.model`), so later runs use the same model. Free-tier Gemini prompts may be used by Google to improve its products; the passages are public earnings-call text.
+
 ## How the earningscalls.dev pull works (and stays inside the Ultra quota)
 
 Ultra = **60 req/min, 20,000 req/month**, and 400/404 responses still count. The pipeline therefore:

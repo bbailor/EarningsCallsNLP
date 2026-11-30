@@ -211,3 +211,25 @@ nlp:
     seed: 42
     wide_top_n: 20             # topic_<id>_share columns in nlp_call_scores.csv
     extra_stop_words: []       # added to English + earnings-call filler words
+
+# ---------------------------------------------------------------------------
+# NLP-19 Level 0-3 labels: AI labeler (Gemini) first, human check after.
+#   python -m ecnlp.labeling sample | llm | sheets | agree
+# Files go to <data_dir>/labels/. Rules: docs/labeling_guide.md (sent to the
+# model word for word).
+# ---------------------------------------------------------------------------
+labeling:
+  guide: docs/labeling_guide.md
+  sample_size: 400             # passages in the labeling sample
+  min_per_category: 25         # floor per technology category so crypto/fintech/agents are included
+  speaker_types: [executive]   # the company describing itself
+  context_window: 1            # sentences of context on each side of the technology sentence
+  seed: 2026                   # same seed + same data = same sample
+  human_sample_size: 120       # passages in each blind human sheet (same passages in A and B)
+  llm:
+    api_key_env: GEMINI_API_KEY
+    model: gemini-3.5-flash-lite   # pinned 2026-11-29 (what "auto" picked); "auto" = newest Flash-Lite
+    temperature: 0
+    batch_size: 10             # passages per request
+    requests_per_minute: 10    # free tier allows about 15
+    max_requests_per_run: 400
