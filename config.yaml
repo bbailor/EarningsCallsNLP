@@ -249,8 +249,10 @@ nlp:
 
 # ---------------------------------------------------------------------------
 # NLP-19 Level 0-3 labels: AI labeler (Gemini) first, human check after.
-#   python -m ecnlp.labeling sample | llm | sheets | agree
-# Files go to <data_dir>/labels/. Rules: docs/labeling_guide.md (sent to the
+#   python -m ecnlp.labeling sample | llm | sheets | agree | export
+# Files go to <data_dir>/labels/. `model_checks levels train` reads them there;
+# `export` also writes checks/nlp19_level_labels.csv (usable with --file).
+# Rules: docs/labeling_guide.md (sent to the
 # model word for word).
 # ---------------------------------------------------------------------------
 labeling:

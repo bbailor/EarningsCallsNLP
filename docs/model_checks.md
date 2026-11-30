@@ -72,10 +72,13 @@ python -m ecnlp.labeling agree               # kappa between labelers
 python -m ecnlp.model_checks levels train    # data/processed/evaluation/nlp20_level_classifier.md
 ```
 
+**The labels come from the NLP-19 labeling workflow** (`python -m ecnlp.labeling`, see the README). The one guide for Level 0-3 is [`docs/labeling_guide.md`](labeling_guide.md): it labels the whole passage (the technology sentence with one sentence of context), adds X for keyword hits that are not technology, and has the rules for hard cases. The Gemini labeler and the human labelers both use it.
+
 **Which labels it uses:** `levels train` reads the NLP-19 files in `data/labels/`: `passages.csv`, `llm_labels.csv` (the latest AI label under the current guide) and the two human sheets.
 - **One label per passage:** the first source in `nlp.level_classifier.label_priority` that has one. The default order is human_A, then human_B, then the AI.
 - **X is left out:** passages labeled X (not technology) are dropped.
-- **Your own file:** to train on a different labeled CSV, pass `--file path.csv`. It needs `passage_id`, `call_id`, `passage` and `level` columns.
+- **Your own file:** to train on a different labeled CSV, pass `--file path.csv`. It needs `passage_id` (or `sentence_id`), `call_id`, `passage` and `level` columns. `python -m ecnlp.labeling export` writes the NLP-19 labels in this format to `data/checks/nlp19_level_labels.csv` (`level` = labeler A where filled in, else the AI; `level_2` = labeler B on A's rows; `level_source` says which).
+- While every label is an AI label, the classifier's score measures agreement with Gemini, not with people; the result to report is the one after the human sheets are filled in.
 
 **The classifier:** TF-IDF on words and two-word phrases, with logistic regression and with a linear SVM (both class-balanced).
 - **Split by call:** about 20% of calls are held out as the test set, and no passage from those calls is used for training.
