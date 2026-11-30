@@ -203,6 +203,8 @@ def connect(db_path: Path) -> sqlite3.Connection:
 _ADDED_COLUMNS = {
     "sentences": {"has_tech_term": "INTEGER", "tech_terms": "TEXT", "tech_categories": "TEXT"},
     "calls": {"n_tech_sentences": "INTEGER"},
+    # NLP-11: permanent identifiers (ecnlp.identifiers)
+    "companies": {"gvkey": "TEXT", "cik": "TEXT", "id_source": "TEXT", "id_note": "TEXT"},
 }
 
 
