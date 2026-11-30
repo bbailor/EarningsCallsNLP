@@ -65,6 +65,22 @@ Caveats to discuss as a team:
 - The NLP stages only cover the configured tickers and date range, so leftover pilot calls in the database (e.g. CAT) are excluded.
 - Section split: Q&A starts at the first analyst turn **after an executive has spoken**. Without that guard, IR heads the API tags as `analyst` (NVIDIA) made whole calls "Q&A".
 
+## Level 0–3 technology labels (NLP-19): AI labeler, human check
+
+Rules are in [`docs/labeling_guide.md`](docs/labeling_guide.md) (0 mention only, 1 plans to use, 2 specific use, 3 implemented with evidence, X not technology). The guide is sent to the model word for word, so the AI and the human labelers follow the same rules.
+
+```bash
+# once: put GEMINI_API_KEY=... in .env (free key from Google AI Studio)
+python -m ecnlp.labeling models        # check the key; shows which Flash-Lite model "auto" uses
+python -m ecnlp.labeling sample        # 400 executive passages, fixed seed -> data/labels/passages.csv
+python -m ecnlp.labeling llm --limit 20  # small test run; read the results before labeling everything
+python -m ecnlp.labeling llm           # label the rest (resumes; re-run tomorrow if the daily quota runs out)
+python -m ecnlp.labeling sheets        # blind sheets human_labels_A.xlsx / _B.xlsx (same 120 passages)
+python -m ecnlp.labeling agree         # kappa, weighted kappa and confusion matrices for every pair
+```
+
+`llm_labels.csv` records the level, a supporting quote, a one-line reason, the exact model version, and the guide version and hash for every passage. Changing the guide re-labels under the new version on the next `llm` run (old labels stay in the file). After the first run, pin the model name that `auto` picked in `config.yaml` (`labeling.llm.model`), so later runs use the same model. Free-tier Gemini prompts may be used by Google to improve its products; the passages are public earnings-call text.
+
 ## Model checks (Sprint 3): NLP-17, NLP-18, NLP-19/20
 
 Run after `pipeline nlp`. Each check draws a sample to hand-label in `data/checks/`, then scores it and writes a report to `data/processed/evaluation/`. Labeling rules and details are in [`docs/model_checks.md`](docs/model_checks.md).
@@ -75,8 +91,7 @@ python -m ecnlp.model_checks finbert score      #   accuracy, macro-F1, confusio
 python -m ecnlp.model_checks topics fit         # NLP-18: technology-only BERTopic model
 python -m ecnlp.model_checks topics sample      #   readable labels + 20 passages per topic to check
 python -m ecnlp.model_checks topics score
-python -m ecnlp.model_checks levels sample      # NLP-19: 400 technology passages to label Level 0-3
-python -m ecnlp.model_checks levels train       # NLP-20: TF-IDF + logistic regression / SVM, split by call
+python -m ecnlp.model_checks levels train       # NLP-20: classifier on the NLP-19 labels above, split by call
 ```
 
 ## How the earningscalls.dev pull works (and stays inside the Ultra quota)
