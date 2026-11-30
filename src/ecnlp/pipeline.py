@@ -3,6 +3,7 @@
     python -m ecnlp.pipeline check         # verify API key, quota and live response schema (~4 requests)
     python -m ecnlp.pipeline transcripts   # NLP-01
     python -m ecnlp.pipeline market        # NLP-02
+    python -m ecnlp.pipeline ids           # NLP-11 GVKEY (WRDS) + CIK (SEC) per company (not part of `all`)
     python -m ecnlp.pipeline prepare       # clean + sentence-split (offline)
     python -m ecnlp.pipeline events        # event-window returns (offline)
     python -m ecnlp.pipeline export        # parquet/csv exports + coverage report (offline)
@@ -147,6 +148,13 @@ def run(stages: list[str], cfg: Config) -> int:
                 notes = json.dumps(res)
                 if res["failed"]:
                     status = "partial"
+            elif stage == "ids":
+                from .identifiers import assign_identifiers
+
+                res = assign_identifiers(cfg, con)
+                notes = json.dumps(res)
+                if res["unmatched"]:
+                    status = "partial"
             elif stage == "prepare":
                 from .prepare import prepare_text
 
@@ -200,7 +208,7 @@ def run(stages: list[str], cfg: Config) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Earnings call NLP data pipeline")
-    ap.add_argument("stage", choices=["check", "all", "nlp", "summary", *STAGES, *NLP_STAGES])
+    ap.add_argument("stage", choices=["check", "all", "nlp", "summary", "ids", *STAGES, *NLP_STAGES])
     ap.add_argument("--config", default=None)
     ap.add_argument("--tickers", default=None, help="comma-separated override of the ticker list")
     ap.add_argument("--verbose", action="store_true")

@@ -81,7 +81,7 @@ def export_all(cfg: Config, con: sqlite3.Connection) -> dict[str, str]:
         er_join += " LEFT JOIN call_scores ns ON ns.call_id = c.call_id"
         er_cols += ", ns.*"
     master = db.read_df(con, f"""
-        SELECT c.*, co.company_name AS co_name, co.sector, co.industry, co.yf_sector, co.yf_industry,
+        SELECT c.*, co.company_name AS co_name, co.gvkey, co.cik, co.sector, co.industry, co.yf_sector, co.yf_industry,
                co.yf_market_cap {er_cols}
         FROM calls c LEFT JOIN companies co ON co.ticker = c.ticker {er_join}
         ORDER BY c.ticker, c.call_date_et""")
