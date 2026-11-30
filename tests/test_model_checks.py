@@ -208,4 +208,4 @@ def test_cli_run_samples_into_checks_dir(prepared):  # noqa: F811
     cfg, con = prepared
     score_sentiment(cfg, con, FakeScorer())
     out = run(cfg, con, "finbert", "sample")
-    assert out["sample"].endswith("checks/nlp17_finbert_sample.csv")
+    assert out["sample"].replace("\\", "/").endswith("checks/nlp17_finbert_sample.csv")

@@ -16,3 +16,6 @@ CLAUDE.md
 .claude/
 docs/memory/
 docs/claude-project-instructions.md
+
+# Paper draft (kept locally, not in the repo)
+docs/paper/
