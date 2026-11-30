@@ -213,23 +213,35 @@ nlp:
     extra_stop_words: []       # added to English + earnings-call filler words
 
 # ---------------------------------------------------------------------------
-# NLP-19 Level 0-3 labels: AI labeler (Gemini) first, human check after.
-#   python -m ecnlp.labeling sample | llm | sheets | agree
-# Files go to <data_dir>/labels/. Rules: docs/labeling_guide.md (sent to the
-# model word for word).
+# Sprint 3 model checks:  python -m ecnlp.model_checks <check> <action>
+# Hand-check CSVs go to <data_dir>/checks/, reports to processed/evaluation/.
+# Labeling rules: docs/model_checks.md
 # ---------------------------------------------------------------------------
-labeling:
-  guide: docs/labeling_guide.md
-  sample_size: 400             # passages in the labeling sample
-  min_per_category: 25         # floor per technology category so crypto/fintech/agents are included
-  speaker_types: [executive]   # the company describing itself
-  context_window: 1            # sentences of context on each side of the technology sentence
-  seed: 2026                   # same seed + same data = same sample
-  human_sample_size: 120       # passages in each blind human sheet (same passages in A and B)
-  llm:
-    api_key_env: GEMINI_API_KEY
-    model: gemini-3.5-flash-lite   # pinned 2026-11-29 (what "auto" picked); "auto" = newest Flash-Lite
-    temperature: 0
-    batch_size: 10             # passages per request
-    requests_per_minute: 10    # free tier allows about 15
-    max_requests_per_run: 400
+  finbert_check:               # NLP-17
+    sample_size: 150           # 100-200 hand-labeled sentences
+    tech_share: 0.5            # half with a technology term, half without
+    max_per_call: 3            # spread the sample over many calls
+    seed: 17
+    min_macro_f1: 0.70         # keep FinBERT at or above this, else fine-tune (team to confirm)
+    cv_folds: 5                # fine-tune check: grouped CV by call
+    finetune: {epochs: 4, learning_rate: 2.0e-5, batch_size: 16, seed: 42}
+  topic_check:                 # NLP-18
+    per_topic: 20              # passages checked by hand per technology topic
+    min_tech_share: 0.25       # sentences model: a topic is "technology" above this share of tech-term sentences
+    min_fit: 0.70              # topic is "ok" if >= 70% of its checked passages fit its label
+    seed: 18
+    tech_model:                # technology-only BERTopic (corpus tech_contexts); same keys as nlp.topics
+      min_docs: 200
+      min_topic_size: 40       # smaller than the whole-call model: fewer, narrower documents
+      nr_topics:
+      min_df: 3
+      extra_stop_words: [ai, technology, technologies]
+  level_classifier:            # NLP-19 sample + NLP-20 classifier
+    sample_size: 400           # NLP-19 target: 300-500 passages
+    min_per_category: 40       # so crypto / fintech / agents passages get labeled too
+    max_per_call: 3
+    seed: 20
+    test_share: 0.2            # held-out calls
+    cv_folds: 5                # model choice on the training calls
+    min_df: 2
+    C: 1.0
