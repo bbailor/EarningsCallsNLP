@@ -137,6 +137,43 @@ def test_missing_key_is_a_clear_error(prepared, monkeypatch):
         labeling.cmd_llm(cfg, s)
 
 
+def test_export_feeds_the_level_classifier(prepared):
+    from ecnlp.level_classifier import LABEL_FILE, load_levels
+    cfg = prepared
+    s = labeling.settings(cfg)
+    s["llm"]["model"] = "gemini-9.1-flash-lite"
+    labeling.cmd_sample(cfg, s)
+    with pytest.raises(labeling.LabelingError):                    # nothing labeled yet
+        labeling.cmd_export(cfg, s)
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
+        fake_gemini(rsps, {})
+        labeling.cmd_llm(cfg, s)
+
+    path = labeling.cmd_export(cfg, s)
+    assert path == cfg.paths.root / "checks" / LABEL_FILE
+    d = load_levels(path)                                          # the classifier's own loader
+    assert len(d) == 4 and set(d["level"]) <= {0, 1, 2, 3}
+    assert (pd.read_csv(path)["level_source"] == "ai").all() and d["level_2"].isna().all()
+
+    # human A overrides the AI label; B becomes level_2 only on A's rows
+    a_path, b_path = labeling.cmd_sheets(cfg, s)
+    for p, val in ((a_path, 1), (b_path, 2)):
+        wb = load_workbook(p)
+        wb["Labels"].cell(2, 7).value = val
+        wb.save(p)
+    first_id = str(load_workbook(a_path)["Labels"].cell(2, 1).value)
+    out = pd.read_csv(labeling.cmd_export(cfg, s), dtype={"sentence_id": str}).set_index("sentence_id")
+    assert out.loc[first_id, "level"] == 1 and out.loc[first_id, "level_2"] == 2
+    assert out.loc[first_id, "level_source"] == "human_A"
+    assert out.drop(first_id)["level_2"].isna().all()
+
+    # never overwrites a file someone else wrote (it may hold hand labels)
+    pd.DataFrame({"sentence_id": ["x"], "level": [1]}).to_csv(path, index=False)
+    with pytest.raises(labeling.LabelingError):
+        labeling.cmd_export(cfg, s)
+    assert labeling.cmd_export(cfg, s, force=True) == path
+
+
 def test_kappa_math():
     a, b = ["0", "0", "1", "1"], ["0", "1", "1", "1"]
     assert labeling.cohen_kappa(a, b, labeling.CATEGORIES) == pytest.approx(0.5)

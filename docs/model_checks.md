@@ -65,23 +65,15 @@ After changing a setting, refit, re-sample (rename the old CSVs first) and re-ch
 ## NLP-19 / NLP-20: Level 0-3 labels and the classifier
 
 ```
-python -m ecnlp.model_checks levels sample   # data/checks/nlp19_level_labels.csv (400 passages)
+python -m ecnlp.labeling export              # data/checks/nlp19_level_labels.csv from the NLP-19 labels
 python -m ecnlp.model_checks levels train    # data/processed/evaluation/nlp20_level_classifier.md
 ```
 
-**The sample:** technology passages (the NLP-13 sentence in `sentence`, with one sentence of context in `passage`), at most 3 per call. It includes at least 40 per technology category, so crypto, fintech and AI-agent passages are labeled too.
+**The labels come from the NLP-19 labeling workflow** (`python -m ecnlp.labeling`, see the README). The one guide for Level 0-3 is [`docs/labeling_guide.md`](labeling_guide.md): it labels the whole passage (the technology sentence with one sentence of context), adds X for keyword hits that are not technology, and has the rules for hard cases. The Gemini labeler and the human labelers both use it.
 
-**Labeling (`level` column, 0-3), about the technology in the `sentence`:**
+`labeling export` writes `nlp19_level_labels.csv` in the format `levels train` reads: `level` is labeler A's level where A filled it in and the AI's level otherwise, `level_2` is labeler B's (only on A's rows), and `level_source` says which. X passages are left out, since the classifier predicts 0-3 only. While every label is an AI label, the classifier's score measures agreement with Gemini, not with people; the result to report is the one after the human sheets are filled in.
 
-| Level | Meaning | Example |
-| --- | --- | --- |
-| 0 | Mention only: the word appears, with no plan or use | "AI is a big theme across the industry." |
-| 1 | Plans to use: intent, exploring, investing, piloting with no result | "We are exploring generative AI for our service teams." |
-| 2 | Explains a specific use: what it does and where, but no result | "We use machine learning to route customer calls to the right agent." |
-| 3 | Implemented with evidence or results: numbers, outcomes or scale | "Our AI forecasting cut inventory by 8% across 40 warehouses." |
-
-- If two levels fit, take the lower one unless the higher one's evidence is stated in the passage.
-- **Second annotator:** a second person fills `level_2` on about 100 passages without looking at `level`. The report gives Cohen's kappa for those rows.
+`levels sample` still exists but draws a different sample; don't use it for NLP-19, or two people will label different passages.
 
 **The classifier:** TF-IDF on words and two-word phrases, with logistic regression and with a linear SVM (both class-balanced).
 - **Split by call:** about 20% of calls are held out as the test set, and no passage from those calls is used for training.

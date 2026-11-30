@@ -5,6 +5,8 @@
     python -m ecnlp.labeling llm [--limit N]  # Gemini labels every passage (resumes; safe to re-run)
     python -m ecnlp.labeling sheets           # blind Excel sheets for two human labelers
     python -m ecnlp.labeling agree            # Cohen's kappa: human vs human and human vs AI
+    python -m ecnlp.labeling export           # labels -> data/checks/nlp19_level_labels.csv for the
+                                              # NLP-20 classifier (`python -m ecnlp.model_checks levels train`)
 
 Files go to <data_dir>/labels/ (settings under `labeling:` in config.yaml):
 
@@ -613,14 +615,74 @@ def cmd_agree(cfg: Config, s: dict) -> pd.DataFrame:
     return report
 
 
+# ------------------------------------------------------------------ export for the NLP-20 classifier
+
+CLASSIFIER_FILE = "nlp19_level_labels.csv"     # what `python -m ecnlp.model_checks levels train` reads
+CLASSIFIER_COLS = ["sentence_id", "call_id", "ticker", "call_date_et", "section", "speaker_type", "tech_categories",
+                   "sentence", "passage", "level", "level_2", "note", "level_source"]
+
+
+def current_ai_levels(cfg: Config, s: dict) -> pd.Series:
+    """Latest AI label per passage under the current guide text (empty if none)."""
+    path = out_dir(cfg) / "llm_labels.csv"
+    if not path.exists():
+        return pd.Series(dtype=str)
+    llm = pd.read_csv(path, dtype={"passage_id": str, "level": str})
+    _, _, guide_sha = load_guide(s)
+    cur = llm[llm["guide_sha256"] == guide_sha].sort_values("labeled_at").drop_duplicates("passage_id", keep="last")
+    return cur.set_index("passage_id")["level"].map(_norm_level).dropna()
+
+
+def cmd_export(cfg: Config, s: dict, force: bool = False) -> Path:
+    """Write the labels in the format the NLP-20 classifier reads (data/checks/nlp19_level_labels.csv).
+
+    `level` = human labeler A where filled in, otherwise the AI label; `level_2` = labeler B, only on
+    rows where `level` is A's (so the classifier's kappa is human vs human). `level_source` says which.
+    X (not technology) is dropped: the classifier predicts levels 0-3 only.
+    """
+    passages = load_passages(cfg)
+    ai = current_ai_levels(cfg, s)
+    d = out_dir(cfg)
+    human = {who: read_human(d / f"human_labels_{who}.xlsx") if (d / f"human_labels_{who}.xlsx").exists()
+             else pd.Series(dtype=str) for who in ("A", "B")}
+    if ai.empty and human["A"].empty:
+        raise LabelingError("No labels to export yet - run `llm` or fill human_labels_A.xlsx first")
+
+    out = passages.rename(columns={"passage_id": "sentence_id"}).set_index("sentence_id", drop=False)
+    a = human["A"].reindex(out.index)
+    out["level"] = a.where(a.notna(), ai.reindex(out.index))
+    out["level_source"] = np.where(a.notna(), "human_A", np.where(out["level"].notna(), "ai", ""))
+    b = human["B"].reindex(out.index)
+    out["level_2"] = b.where(out["level_source"] == "human_A")
+    out["note"] = ""
+    out = out[out["level"].isin(LEVELS)].reset_index(drop=True)
+    for col in ("level", "level_2"):
+        out[col] = pd.to_numeric(out[col], errors="coerce").astype("Int64")
+
+    path = cfg.paths.root / "checks" / CLASSIFIER_FILE
+    if path.exists() and not force:
+        old = pd.read_csv(path, nrows=1)
+        if "level_source" not in old.columns:   # not written by us: may hold someone's hand labels
+            raise LabelingError(f"{path} exists and was not written by this export (it may hold hand labels); "
+                                "rename it, or pass --force to overwrite it")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    out[CLASSIFIER_COLS].to_csv(path, index=False)
+    log.info("Exported %d labeled passages for the classifier -> %s", len(out), path)
+    log.info("  sources: %s; levels: %s", out["level_source"].value_counts().to_dict(),
+             out["level"].value_counts().sort_index().to_dict())
+    if (out["level_source"] == "ai").all():
+        log.info("  All labels are AI labels: classifier scores will measure agreement with Gemini, not with people")
+    return path
+
+
 # ------------------------------------------------------------------ CLI
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="NLP-19 Level 0-3 technology-discussion labeling")
-    ap.add_argument("command", choices=["models", "sample", "llm", "sheets", "agree"])
+    ap.add_argument("command", choices=["models", "sample", "llm", "sheets", "agree", "export"])
     ap.add_argument("--config", default=None)
     ap.add_argument("--limit", type=int, default=None, help="llm: label at most N passages (for a test run)")
-    ap.add_argument("--force", action="store_true", help="sample/sheets: overwrite existing files")
+    ap.add_argument("--force", action="store_true", help="sample/sheets/export: overwrite existing files")
     args = ap.parse_args(argv)
     try:
         cfg = load_config(args.config)
@@ -642,6 +704,8 @@ def main(argv: list[str] | None = None) -> int:
             cmd_sheets(cfg, s, args.force)
         elif args.command == "agree":
             cmd_agree(cfg, s)
+        elif args.command == "export":
+            cmd_export(cfg, s, args.force)
     except LabelingError as exc:
         log.error("%s", exc)
         return 1

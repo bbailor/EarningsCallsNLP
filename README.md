@@ -75,9 +75,28 @@ python -m ecnlp.model_checks finbert score      #   accuracy, macro-F1, confusio
 python -m ecnlp.model_checks topics fit         # NLP-18: technology-only BERTopic model
 python -m ecnlp.model_checks topics sample      #   readable labels + 20 passages per topic to check
 python -m ecnlp.model_checks topics score
-python -m ecnlp.model_checks levels sample      # NLP-19: 400 technology passages to label Level 0-3
+python -m ecnlp.labeling export                 # NLP-19: Level 0-3 labels (next section) -> data/checks/
 python -m ecnlp.model_checks levels train       # NLP-20: TF-IDF + logistic regression / SVM, split by call
 ```
+
+## Level 0–3 technology labels (NLP-19): AI labeler, human check
+
+Rules are in [`docs/labeling_guide.md`](docs/labeling_guide.md) (0 mention only, 1 plans to use, 2 specific use, 3 implemented with evidence, X not technology). This is the one guide for Level 0–3 labels. It is sent to the model word for word, so the AI and the human labelers follow the same rules.
+
+```bash
+# once: put GEMINI_API_KEY=... in .env (free key from Google AI Studio)
+python -m ecnlp.labeling models        # check the key; shows which Flash-Lite model "auto" uses
+python -m ecnlp.labeling sample        # 400 executive passages, fixed seed -> data/labels/passages.csv
+python -m ecnlp.labeling llm --limit 20  # small test run; read the results before labeling everything
+python -m ecnlp.labeling llm           # label the rest (resumes; re-run tomorrow if the daily quota runs out)
+python -m ecnlp.labeling sheets        # blind sheets human_labels_A.xlsx / _B.xlsx (same 120 passages)
+python -m ecnlp.labeling agree         # kappa, weighted kappa and confusion matrices for every pair
+python -m ecnlp.labeling export        # -> data/checks/nlp19_level_labels.csv for `model_checks levels train`
+```
+
+`llm_labels.csv` records the level, a supporting quote, a one-line reason, the exact model version, and the guide version and hash for every passage. Changing the guide re-labels under the new version on the next `llm` run (old labels stay in the file). The model is pinned in `config.yaml` (`labeling.llm.model`) so later runs use the same one. Free-tier Gemini prompts may be used by Google to improve its products; the passages are public earnings-call text.
+
+`export` writes the file the NLP-20 classifier reads: `level` is labeler A's level where A filled it in and the AI's level otherwise, `level_2` is labeler B's (only on A's rows, so the classifier's kappa is human vs human), and `level_source` says which. X passages are left out. While every label is an AI label, the classifier's score measures agreement with Gemini, not with people.
 
 ## How the earningscalls.dev pull works (and stays inside the Ultra quota)
 
