@@ -30,19 +30,29 @@ def build_ai_contexts(con: sqlite3.Connection, window: int = 1) -> pd.DataFrame:
 
     This is the unit the SDS specifies for FinBERT and BERTopic (mention + context).
     """
+    return build_contexts(con, window, flag="has_ai_term")
+
+
+def build_contexts(con: sqlite3.Connection, window: int = 1, flag: str = "has_ai_term") -> pd.DataFrame:
+    """Each sentence with `flag` set (has_ai_term or has_tech_term), plus +/- `window`
+    sentences from the same speaker turn. Boilerplate sentences are never centres."""
+    if flag not in ("has_ai_term", "has_tech_term"):
+        raise ValueError(f"flag must be has_ai_term or has_tech_term, got {flag!r}")
     s = db.read_df(con, "SELECT sentence_id, call_id, segment_id, sent_idx, section, speaker_type, text, "
-                        "is_boilerplate, has_ai_term, ai_terms FROM sentences ORDER BY call_id, segment_id, sent_idx")
+                        "is_boilerplate, has_ai_term, ai_terms, has_tech_term, tech_categories FROM sentences "
+                        "ORDER BY call_id, segment_id, sent_idx")
     if s.empty:
         return s
     rows = []
     for seg_id, g in s.groupby("segment_id", sort=False):
         texts = g["text"].tolist()
         for k, r in enumerate(g.itertuples(index=False)):
-            if not r.has_ai_term or r.is_boilerplate:
+            if getattr(r, flag) != 1 or r.is_boilerplate == 1:
                 continue
             lo, hi = max(0, k - window), min(len(texts), k + window + 1)
             rows.append({"sentence_id": r.sentence_id, "call_id": r.call_id, "segment_id": seg_id,
                          "section": r.section, "speaker_type": r.speaker_type, "ai_terms": r.ai_terms,
+                         "tech_categories": r.tech_categories,
                          "sentence": r.text, "context_text": " ".join(texts[lo:hi])})
     return pd.DataFrame(rows)
 
